@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.env
+*.xlsx
+!data/projetos.xlsx.placeholder
+.streamlit/secrets.toml

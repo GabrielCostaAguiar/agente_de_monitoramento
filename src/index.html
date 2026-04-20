@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agente de Monitoramento</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #222636;
+      --border: #2e3349;
+      --accent: #4f6ef7;
+      --accent-dim: #2e3f8f;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --text-dim: #8892a4;
+      --sidebar-w: 240px;
+    }
+
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; }
+
+    /* ── SIDEBAR ── */
+    aside {
+      width: var(--sidebar-w); min-height: 100vh; background: var(--surface);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      position: fixed; top: 0; left: 0; z-index: 100;
+    }
+    .logo { padding: 24px 20px 16px; border-bottom: 1px solid var(--border); }
+    .logo h1 { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.3; }
+    .logo span { font-size: 11px; color: var(--text-dim); display: block; margin-top: 4px; }
+
+    nav { flex: 1; padding: 12px 8px; }
+    nav a {
+      display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+      border-radius: 8px; cursor: pointer; font-size: 13.5px; color: var(--text-dim);
+      text-decoration: none; transition: background .15s, color .15s; margin-bottom: 2px;
+    }
+    nav a:hover { background: var(--surface2); color: var(--text); }
+    nav a.active { background: var(--accent-dim); color: #a5b4fc; font-weight: 600; }
+    nav a .icon { font-size: 16px; width: 20px; text-align: center; }
+    nav .section-label { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-dim); padding: 14px 12px 4px; }
+
+    .sidebar-footer { padding: 16px 20px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+
+    /* ── MAIN ── */
+    main { margin-left: var(--sidebar-w); flex: 1; padding: 32px 36px; max-width: 960px; }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    h2 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+    .subtitle { font-size: 14px; color: var(--text-dim); margin-bottom: 28px; }
+
+    /* ── CARDS ── */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+    .card-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); margin-bottom: 14px; }
+
+    /* ── METRICS ── */
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+    .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .metric-label { font-size: 11px; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .05em; }
+    .metric-value { font-size: 22px; font-weight: 700; color: var(--text); }
+    .metric-value.ok { color: var(--success); }
+    .metric-value.warn { color: var(--warning); }
+    .metric-value.danger { color: var(--danger); }
+
+    /* ── UPLOAD ── */
+    .upload-zone {
+      border: 2px dashed var(--border); border-radius: 12px; padding: 48px 24px;
+      text-align: center; cursor: pointer; transition: border-color .2s, background .2s;
+    }
+    .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: rgba(79,110,247,.06); }
+    .upload-zone .icon { font-size: 40px; margin-bottom: 12px; }
+    .upload-zone p { font-size: 14px; color: var(--text-dim); }
+    .upload-zone strong { color: var(--text); }
+    #file-input { display: none; }
+
+    /* ── TABLE ── */
+    .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: var(--surface2); padding: 10px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim); border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--border); color: var(--text); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--surface2); }
+    tr.selected td { background: rgba(79,110,247,.12); }
+    td .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
+    .badge.green { background: rgba(34,197,94,.15); color: var(--success); }
+    .badge.yellow { background: rgba(245,158,11,.15); color: var(--warning); }
+    .badge.red { background: rgba(239,68,68,.15); color: var(--danger); }
+    .badge.blue { background: rgba(79,110,247,.15); color: #a5b4fc; }
+
+    /* ── BUTTONS ── */
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; border: none; transition: opacity .15s, transform .1s; }
+    .btn:active { transform: scale(.97); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { opacity: .88; }
+    .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--border); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* ── TEXTAREA / SELECT ── */
+    textarea, select {
+      width: 100%; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 14px; padding: 12px;
+      font-family: inherit; resize: vertical; outline: none; transition: border-color .2s;
+    }
+    textarea:focus, select:focus { border-color: var(--accent); }
+    select { cursor: pointer; }
+
+    /* ── ALERTS ── */
+    .alert { padding: 14px 18px; border-radius: 8px; font-size: 13.5px; margin-bottom: 16px; display: flex; align-items: flex-start; gap: 10px; }
+    .alert-danger { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.3); color: #fca5a5; }
+    .alert-success { background: rgba(34,197,94,.1); border: 1px solid rgba(34,197,94,.3); color: #86efac; }
+    .alert-info { background: rgba(79,110,247,.1); border: 1px solid rgba(79,110,247,.3); color: #a5b4fc; }
+
+    /* ── QUESTIONS ── */
+    .q-group { margin-bottom: 20px; }
+    .q-group-title { font-size: 13px; font-weight: 700; color: #a5b4fc; margin-bottom: 10px; display: flex; align-items: center; gap-6px; }
+    .q-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 8px; font-size: 14px; display: flex; align-items: flex-start; gap: 10px; }
+    .q-item::before { content: '?'; background: var(--accent-dim); color: #a5b4fc; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+
+    /* ── ANALYSIS OUTPUT ── */
+    .analysis-output { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 24px; font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+    .analysis-section { margin-bottom: 20px; }
+    .analysis-section h3 { font-size: 15px; font-weight: 700; color: #a5b4fc; margin-bottom: 8px; }
+
+    /* ── LOADING ── */
+    .spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.2); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── PROGRESS STEPS ── */
+    .steps { display: flex; align-items: center; gap: 0; margin-bottom: 28px; }
+    .step { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .step-num { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+    .step.done .step-num { background: var(--success); color: #fff; }
+    .step.active .step-num { background: var(--accent); color: #fff; }
+    .step.idle .step-num { background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+    .step-label { color: var(--text-dim); }
+    .step.active .step-label { color: var(--text); font-weight: 600; }
+    .step.done .step-label { color: var(--success); }
+    .step-line { flex: 1; height: 1px; background: var(--border); margin: 0 10px; min-width: 24px; }
+    .step-line.done { background: var(--success); }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 768px) {
+      aside { width: 60px; }
+      aside .logo span, nav a span, nav .section-label, .sidebar-footer { display: none; }
+      main { margin-left: 60px; padding: 20px; }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside>
+  <div class="logo">
+    <h1>🔍 Agente Monitor</h1>
+    <span>Políticas Públicas</span>
+  </div>
+  <nav>
+    <div class="section-label">Principal</div>
+    <a class="active" onclick="navigate('dashboard')" id="nav-dashboard">
+      <span class="icon">🏠</span><span>Dashboard</span>
+    </a>
+    <a onclick="navigate('upload')" id="nav-upload">
+      <span class="icon">📂</span><span>Carregar Planilha</span>
+    </a>
+    <a onclick="navigate('projetos')" id="nav-projetos">
+      <span class="icon">📋</span><span>Projetos</span>
+    </a>
+    <div class="section-label">Análise</div>
+    <a onclick="navigate('fase1')" id="nav-fase1">
+      <span class="icon">❓</span><span>Fase 1 – Perguntas</span>
+    </a>
+    <a onclick="navigate('fase2')" id="nav-fase2">
+      <span class="icon">📊</span><span>Fase 2 – Análise</span>
+    </a>
+    <a onclick="navigate('financeiro')" id="nav-financeiro">
+      <span class="icon">💰</span><span>Painel Financeiro</span>
+    </a>
+  </nav>
+  <div class="sidebar-footer">Ollama · llama3 · local</div>
+</aside>
+
+<!-- MAIN -->
+<main>
+
+  <!-- DASHBOARD -->
+  <div class="page active" id="page-dashboard">
+    <h2>Dashboard</h2>
+    <p class="subtitle">Visão geral dos projetos monitorados</p>
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">Projetos Carregados</div>
+        <div class="metric-value" id="m-total">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Com Monitoramento</div>
+        <div class="metric-value ok" id="m-com-texto">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Em Risco Financeiro</div>
+        <div class="metric-value danger" id="m-risco">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Projeto Selecionado</div>
+        <div class="metric-value blue" id="m-selecionado" style="font-size:13px;margin-top:4px;">Nenhum</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Fluxo de Trabalho</div>
+      <div class="steps">
+        <div class="step active" id="st1"><div class="step-num">1</div><span class="step-label">Upload da planilha</span></div>
+        <div class="step-line" id="sl1"></div>
+        <div class="step idle" id="st2"><div class="step-num">2</div><span class="step-label">Selecionar projeto</span></div>
+        <div class="step-line" id="sl2"></div>
+        <div class="step idle" id="st3"><div class="step-num">3</div><span class="step-label">Gerar perguntas</span></div>
+        <div class="step-line" id="sl3"></div>
+        <div class="step idle" id="st4"><div class="step-num">4</div><span class="step-label">Análise final</span></div>
+      </div>
+      <p style="font-size:13px;color:var(--text-dim);">Carregue a planilha de projetos para começar. O agente usa a coluna <strong style="color:var(--text)">Monitoramento Intensivo</strong> como fonte de análise e os dados financeiros para calcular a efetividade dos gastos.</p>
+    </div>
+    <div class="card">
+      <div class="card-title">Dimensões de Análise</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div style="background:var(--surface2);border-radius:8px;padding:14px;border:1px solid var(--border)">
+          <div style="font-size:15px;margin-bottom:4px;">📌 Status</div>
+          <div style="font-size:12px;color:var(--text-dim)">Situação geral: em andamento, em risco, atrasado ou concluído</div>
+        </div>
+        <div style="background:var(--surface2);border-radius:8px;padding:14px;border:1px solid var(--border)">
+          <div style="font-size:15px;margin-bottom:4px;">🎯 Metas</div>
+          <div style="font-size:12px;color:var(--text-dim)">Conformidade com objetivos pactuados no instrumento</div>
+        </div>
+        <div style="background:var(--surface2);border-radius:8px;padding:14px;border:1px solid var(--border)">
+          <div style="font-size:15px;margin-bottom:4px;">📈 Andamento</div>
+          <div style="font-size:12px;color:var(--text-dim)">Atividades executadas e percentual de realização</div>
+        </div>
+        <div style="background:var(--surface2);border-radius:8px;padding:14px;border:1px solid var(--border)">
+          <div style="font-size:15px;margin-bottom:4px;">⚠️ Pendências</div>
+          <div style="font-size:12px;color:var(--text-dim)">Encaminhamentos, riscos e observações relevantes</div>
+        </div>
+        <div style="background:var(--surface2);border-radius:8px;padding:14px;border:1px solid var(--border);grid-column:1/-1">
+          <div style="font-size:15px;margin-bottom:4px;">💰 Efetividade dos Gastos</div>
+          <div style="font-size:12px;color:var(--text-dim)">Taxa de execução, ritmo atual x necessário, projeção de encerramento e alerta de risco residual</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- UPLOAD -->
+  <div class="page" id="page-upload">
+    <h2>Carregar Planilha</h2>
+    <p class="subtitle">Selecione uma planilha disponível no servidor ou faça upload de um arquivo</p>
+
+    <div class="card" id="card-servidor">
+      <div class="card-title">📁 Planilhas disponíveis em data/relatorios</div>
+      <div id="lista-servidor-loading" style="font-size:13px;color:var(--text-dim)">Verificando planilhas no servidor...</div>
+      <div id="lista-servidor" style="display:none">
+        <select id="select-planilha" style="margin-bottom:14px"></select>
+        <br>
+        <button class="btn btn-primary" onclick="carregarDoServidor()">
+          <span>📂</span> Carregar planilha selecionada
+        </button>
+      </div>
+      <div id="lista-servidor-vazio" style="display:none;font-size:13px;color:var(--text-dim)">
+        Servidor não encontrado ou sem planilhas. Use o upload manual abaixo.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">⬆️ Upload manual</div>
+      <div class="upload-zone" id="upload-zone" onclick="document.getElementById('file-input').click()">
+        <div class="icon">📂</div>
+        <p><strong>Clique para selecionar</strong> ou arraste o arquivo aqui</p>
+        <p style="margin-top:6px;font-size:12px;">Formatos aceitos: .xlsx · .xls</p>
+      </div>
+      <input type="file" id="file-input" accept=".xlsx,.xls" />
+    </div>
+
+    <div class="card" id="upload-result" style="display:none">
+      <div class="card-title">Planilha Carregada</div>
+      <div id="upload-summary"></div>
+    </div>
+  </div>
+
+  <!-- PROJETOS -->
+  <div class="page" id="page-projetos">
+    <h2>Projetos</h2>
+    <p class="subtitle">Selecione um projeto para iniciar a análise</p>
+    <div class="card" id="projetos-vazio">
+      <div class="alert alert-info"><span>ℹ️</span> Carregue a planilha primeiro para ver os projetos.</div>
+    </div>
+    <div id="projetos-lista" style="display:none">
+      <div class="table-wrap">
+        <table id="tabela-projetos">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Proponente</th>
+              <th>Objeto</th>
+              <th>Situação</th>
+              <th>Valor Concedente</th>
+              <th>Fim Vigência</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tbody-projetos"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- FASE 1 -->
+  <div class="page" id="page-fase1">
+    <h2>Fase 1 — Perguntas ao Órgão Executor</h2>
+    <p class="subtitle">O agente lê o texto de Monitoramento Intensivo e formula perguntas sobre lacunas identificadas</p>
+
+    <div class="card" id="fase1-sem-projeto" style="display:none">
+      <div class="alert alert-info"><span>ℹ️</span> Selecione um projeto na aba <strong>Projetos</strong> antes de continuar.</div>
+    </div>
+
+    <div id="fase1-conteudo">
+      <div class="card">
+        <div class="card-title">Projeto Selecionado</div>
+        <div id="fase1-projeto-info" style="font-size:14px;color:var(--text-dim)">Nenhum projeto selecionado.</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Texto de Monitoramento Intensivo</div>
+        <textarea id="fase1-texto" rows="7" placeholder="O texto será preenchido ao selecionar um projeto..." readonly></textarea>
+      </div>
+      <div style="margin-bottom:20px">
+        <button class="btn btn-primary" onclick="gerarPerguntas()" id="btn-perguntas">
+          <span>🔎</span> Gerar Perguntas de Monitoramento
+        </button>
+      </div>
+      <div id="fase1-resultado" style="display:none">
+        <div class="card">
+          <div class="card-title">Perguntas Geradas pelo Agente</div>
+          <div id="fase1-perguntas-output"></div>
+        </div>
+        <div style="margin-top:8px">
+          <button class="btn btn-primary" onclick="navigate('fase2')">
+            <span>➡️</span> Ir para Fase 2 — Inserir Respostas
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FASE 2 -->
+  <div class="page" id="page-fase2">
+    <h2>Fase 2 — Análise Final</h2>
+    <p class="subtitle">Cole as respostas do órgão executor e gere a análise estruturada completa</p>
+
+    <div class="card" id="fase2-sem-perguntas" style="display:none">
+      <div class="alert alert-info"><span>ℹ️</span> Gere as perguntas na <strong>Fase 1</strong> antes de continuar.</div>
+    </div>
+
+    <div id="fase2-conteudo">
+      <div class="card">
+        <div class="card-title">Respostas do Órgão Executor</div>
+        <textarea id="fase2-respostas" rows="8" placeholder="Cole aqui as respostas fornecidas pelo órgão executor...
+Ex:
+- O termo aditivo foi aprovado em 10/03/2025.
+- O processo licitatório foi iniciado em 15/03/2025."></textarea>
+      </div>
+      <div style="margin-bottom:20px">
+        <button class="btn btn-primary" onclick="gerarAnalise()" id="btn-analise">
+          <span>🚀</span> Gerar Análise Final
+        </button>
+      </div>
+      <div id="fase2-resultado" style="display:none">
+        <div id="fase2-alerta"></div>
+        <div class="card">
+          <div class="card-title">Análise Estruturada</div>
+          <div class="analysis-output" id="fase2-output"></div>
+        </div>
+        <div style="margin-top:8px">
+          <button class="btn btn-secondary" onclick="navigate('financeiro')">
+            <span>💰</span> Ver Painel Financeiro
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FINANCEIRO -->
+  <div class="page" id="page-financeiro">
+    <h2>Painel Financeiro</h2>
+    <p class="subtitle">Efetividade dos gastos com base no repasse e vigência do instrumento</p>
+    <div class="card" id="fin-sem-projeto">
+      <div class="alert alert-info"><span>ℹ️</span> Selecione e analise um projeto para ver os dados financeiros.</div>
+    </div>
+    <div id="fin-conteudo" style="display:none">
+      <div class="metrics" id="fin-metrics"></div>
+      <div class="card">
+        <div class="card-title">Detalhamento</div>
+        <table style="width:100%;font-size:14px;border-collapse:collapse">
+          <tbody id="fin-tabela"></tbody>
+        </table>
+      </div>
+      <div class="card" id="fin-alerta-card" style="display:none">
+        <div class="alert alert-danger"><span>⚠️</span> <div id="fin-alerta-texto"></div></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  // ── STATE ──
+  const state = {
+    df: [],
+    dfComTexto: [],
+    projetoIdx: null,
+    perguntas: '',
+    analise: '',
+    efetividade: null,
+  };
+
+  const COL = {
+    MONITORAMENTO: 'Monitoramento Intensivo',
+    PROPONENTE: 'PROPONENTE',
+    OBJETO: 'OBJETO',
+    SITUACAO: 'Situação',
+    VALOR_CONCEDENTE: 'VALOR CONCEDENTE',
+    PAGO_SIAFI: 'VALOR PAGO SIAFI',
+    INICIO: 'INÍCIO VIGÊNCIA',
+    FIM: 'FIM VIGÊNCIA',
+  };
+
+  const OLLAMA_URL = 'http://localhost:11434/api/generate';
+  const MODEL = 'llama3';
+  const LIMIAR_RISCO = 0.95;
+
+  const PROMPT_PERGUNTAS = `Você é um agente de monitoramento de projetos de políticas públicas.
+Leia o texto de monitoramento e formule perguntas objetivas ao órgão executor para esclarecer lacunas e pontos críticos.
+Agrupe nas categorias relevantes: 📊 Processo/Contrato | 💰 Recursos | 📄 Documentação | ⚙️ Andamento | 🚧 Pendências | 🚀 Próximos Passos
+Regras: apenas perguntas não respondidas no texto; direto e objetivo; retorne APENAS a lista de perguntas.`;
+
+  const PROMPT_ANALISE = `Você é um agente de monitoramento de projetos de políticas públicas.
+Analise o texto de monitoramento e as respostas do órgão executor, além dos dados financeiros, e produza avaliação estruturada:
+1. STATUS – Em andamento / Em risco / Atrasado / Concluído
+2. METAS – conformidade com objetivos pactuados
+3. ANDAMENTO – atividades executadas no período
+4. ENCAMINHAMENTOS / PENDÊNCIAS / OBSERVAÇÕES – itens em aberto e riscos
+5. EFETIVIDADE DOS GASTOS – análise do ritmo financeiro frente ao repasse e vigência
+Regras: não invente dados; sinalize "[informação não disponível]" quando ausente; apenas diagnósticos, sem recomendações de política.`;
+
+  // ── API DO SERVIDOR ──
+  const API_BASE = 'http://localhost:8080';
+
+  async function iniciarListaServidor() {
+    try {
+      const res = await fetch(`${API_BASE}/api/planilhas`);
+      const lista = await res.json();
+      document.getElementById('lista-servidor-loading').style.display = 'none';
+      if (!lista.length) {
+        document.getElementById('lista-servidor-vazio').style.display = 'block';
+        return;
+      }
+      const sel = document.getElementById('select-planilha');
+      sel.innerHTML = lista.map(f => `<option value="${f}">${f}</option>`).join('');
+      document.getElementById('lista-servidor').style.display = 'block';
+    } catch {
+      document.getElementById('lista-servidor-loading').style.display = 'none';
+      document.getElementById('lista-servidor-vazio').style.display = 'block';
+    }
+  }
+
+  async function carregarDoServidor() {
+    const nome = document.getElementById('select-planilha').value;
+    if (!nome) return;
+    document.getElementById('lista-servidor').innerHTML = '<div style="font-size:13px;color:var(--text-dim)">Carregando...</div>';
+    try {
+      const res = await fetch(`${API_BASE}/api/planilha?nome=${encodeURIComponent(nome)}`);
+      const data = await res.json();
+      if (data.erro) throw new Error(data.erro);
+      state.df = data;
+      state.dfComTexto = state.df.filter(r => String(r[COL.MONITORAMENTO] || '').trim() !== '');
+      updateDashboard();
+      document.getElementById('upload-result').style.display = 'block';
+      document.getElementById('upload-summary').innerHTML = `
+        <div class="alert alert-success"><span>✅</span><div>
+          <strong>${nome}</strong> carregada do servidor.<br>
+          <span style="font-size:12px">${state.df.length} linhas · ${state.dfComTexto.length} com texto de monitoramento</span>
+        </div></div>`;
+      updateStep(1);
+      setTimeout(() => navigate('projetos'), 800);
+    } catch (e) {
+      document.getElementById('upload-result').style.display = 'block';
+      document.getElementById('upload-summary').innerHTML =
+        `<div class="alert alert-danger"><span>❌</span> Erro ao carregar: ${e.message}</div>`;
+    }
+    iniciarListaServidor();
+  }
+
+  iniciarListaServidor();
+
+  // ── NAVIGATION ──
+  function navigate(page) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+    document.getElementById('page-' + page).classList.add('active');
+    document.getElementById('nav-' + page).classList.add('active');
+    if (page === 'fase1') renderFase1();
+    if (page === 'fase2') renderFase2();
+    if (page === 'financeiro') renderFinanceiro();
+    if (page === 'projetos') renderProjetos();
+  }
+
+  // ── UPLOAD ──
+  const zone = document.getElementById('upload-zone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+  zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('drag'); processFile(e.dataTransfer.files[0]); });
+  document.getElementById('file-input').addEventListener('change', e => processFile(e.target.files[0]));
+
+  function processFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      state.df = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      state.dfComTexto = state.df.filter(r => String(r[COL.MONITORAMENTO] || '').trim() !== '');
+      updateDashboard();
+      document.getElementById('upload-result').style.display = 'block';
+      document.getElementById('upload-summary').innerHTML = `
+        <div class="alert alert-success"><span>✅</span> <div>
+          <strong>${file.name}</strong> carregado com sucesso.<br>
+          <span style="font-size:12px">${state.df.length} linhas · ${state.dfComTexto.length} projetos com texto de monitoramento</span>
+        </div></div>`;
+      updateStep(1);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function updateDashboard() {
+    document.getElementById('m-total').textContent = state.df.length;
+    document.getElementById('m-com-texto').textContent = state.dfComTexto.length;
+    const riscos = state.dfComTexto.filter(r => calcRisco(r)).length;
+    document.getElementById('m-risco').textContent = riscos;
+  }
+
+  function calcRisco(r) {
+    const rep = parseFloat(r[COL.VALOR_CONCEDENTE]) || 0;
+    const pago = parseFloat(r[COL.PAGO_SIAFI]) || 0;
+    const fim = parseDate(r[COL.FIM]);
+    const inicio = parseDate(r[COL.INICIO]);
+    if (!rep || !fim || !inicio) return false;
+    const hoje = new Date();
+    const decorridos = Math.max(monthDiff(inicio, hoje), 1);
+    const restantes = Math.max(monthDiff(hoje, fim), 0);
+    const ritmo = pago / decorridos;
+    const projecao = pago + ritmo * restantes;
+    return projecao < rep * LIMIAR_RISCO;
+  }
+
+  // ── PROJETOS ──
+  function renderProjetos() {
+    if (state.dfComTexto.length === 0) {
+      document.getElementById('projetos-vazio').style.display = 'block';
+      document.getElementById('projetos-lista').style.display = 'none';
+      return;
+    }
+    document.getElementById('projetos-vazio').style.display = 'none';
+    document.getElementById('projetos-lista').style.display = 'block';
+    const tbody = document.getElementById('tbody-projetos');
+    tbody.innerHTML = '';
+    state.dfComTexto.forEach((r, i) => {
+      const em_risco = calcRisco(r);
+      const sit = String(r[COL.SITUACAO] || '').toLowerCase();
+      let badgeClass = 'blue', badgeLabel = r[COL.SITUACAO] || 'N/D';
+      if (sit.includes('concluído') || sit.includes('concluido')) badgeClass = 'green';
+      else if (sit.includes('risco') || em_risco) badgeClass = 'yellow';
+      else if (sit.includes('atrasado')) badgeClass = 'red';
+      const val = parseFloat(r[COL.VALOR_CONCEDENTE]);
+      const fim = r[COL.FIM] ? formatDate(r[COL.FIM]) : '—';
+      const tr = document.createElement('tr');
+      if (state.projetoIdx === i) tr.classList.add('selected');
+      tr.innerHTML = `
+        <td style="color:var(--text-dim)">${i + 1}</td>
+        <td style="font-weight:600">${r[COL.PROPONENTE] || '—'}</td>
+        <td style="color:var(--text-dim);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r[COL.OBJETO] || '—'}</td>
+        <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
+        <td>${val ? 'R$ ' + val.toLocaleString('pt-BR', {minimumFractionDigits:2}) : '—'}</td>
+        <td>${fim}</td>
+        <td><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="selecionarProjeto(${i})">Selecionar</button></td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function selecionarProjeto(idx) {
+    state.projetoIdx = idx;
+    state.perguntas = '';
+    state.analise = '';
+    state.efetividade = null;
+    const r = state.dfComTexto[idx];
+    document.getElementById('m-selecionado').textContent = (r[COL.PROPONENTE] || 'Selecionado').substring(0, 22);
+    updateStep(2);
+    renderProjetos();
+    navigate('fase1');
+  }
+
+  // ── FASE 1 ──
+  function renderFase1() {
+    const semProjeto = document.getElementById('fase1-sem-projeto');
+    const conteudo = document.getElementById('fase1-conteudo');
+    if (state.projetoIdx === null) {
+      semProjeto.style.display = 'block';
+      conteudo.style.display = 'none';
+      return;
+    }
+    semProjeto.style.display = 'none';
+    conteudo.style.display = 'block';
+    const r = state.dfComTexto[state.projetoIdx];
+    document.getElementById('fase1-projeto-info').innerHTML =
+      `<strong>${r[COL.PROPONENTE] || '—'}</strong><br><span style="font-size:12px">${r[COL.OBJETO] || '—'}</span>`;
+    document.getElementById('fase1-texto').value = r[COL.MONITORAMENTO] || '';
+    if (state.perguntas) {
+      document.getElementById('fase1-resultado').style.display = 'block';
+      renderPerguntas(state.perguntas);
+    } else {
+      document.getElementById('fase1-resultado').style.display = 'none';
+    }
+  }
+
+  async function gerarPerguntas() {
+    const r = state.dfComTexto[state.projetoIdx];
+    const texto = r[COL.MONITORAMENTO];
+    const btn = document.getElementById('btn-perguntas');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Gerando perguntas...';
+    const resposta = await chamarOllama(PROMPT_PERGUNTAS, `TEXTO DE MONITORAMENTO:\n${texto}`);
+    state.perguntas = resposta;
+    document.getElementById('fase1-resultado').style.display = 'block';
+    renderPerguntas(resposta);
+    btn.disabled = false;
+    btn.innerHTML = '<span>🔎</span> Regenerar Perguntas';
+    updateStep(3);
+  }
+
+  function renderPerguntas(texto) {
+    const container = document.getElementById('fase1-perguntas-output');
+    // Renderiza preservando emojis de categoria como títulos
+    const linhas = texto.split('\n');
+    let html = '';
+    for (const linha of linhas) {
+      const l = linha.trim();
+      if (!l) continue;
+      if (/^[📊💰📄⚙️🚧🚀]/.test(l)) {
+        html += `<div class="q-group-title" style="margin-top:16px;margin-bottom:8px;font-size:13px;font-weight:700;color:#a5b4fc">${l}</div>`;
+      } else if (l.startsWith('-') || l.endsWith('?')) {
+        html += `<div class="q-item">${l.replace(/^[-•]\s*/, '')}</div>`;
+      } else {
+        html += `<div style="font-size:13px;color:var(--text-dim);margin-bottom:4px">${l}</div>`;
+      }
+    }
+    container.innerHTML = html;
+  }
+
+  // ── FASE 2 ──
+  function renderFase2() {
+    const semPerguntas = document.getElementById('fase2-sem-perguntas');
+    const conteudo = document.getElementById('fase2-conteudo');
+    if (!state.perguntas) {
+      semPerguntas.style.display = 'block';
+      conteudo.style.display = 'none';
+      return;
+    }
+    semPerguntas.style.display = 'none';
+    conteudo.style.display = 'block';
+    if (state.analise) {
+      document.getElementById('fase2-resultado').style.display = 'block';
+      document.getElementById('fase2-output').textContent = state.analise;
+    }
+  }
+
+  async function gerarAnalise() {
+    const r = state.dfComTexto[state.projetoIdx];
+    const texto = r[COL.MONITORAMENTO];
+    const respostas = document.getElementById('fase2-respostas').value;
+    const btn = document.getElementById('btn-analise');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Gerando análise...';
+
+    const ef = calcularEfetividade(r);
+    state.efetividade = ef;
+    let ctxFin = '';
+    if (ef) {
+      ctxFin = `\nDados financeiros:
+- Valor do repasse (VALOR CONCEDENTE): R$ ${fmt(ef.repasse)}
+- Valor pago (VALOR PAGO SIAFI): R$ ${fmt(ef.pago)}
+- Taxa de execução: ${ef.taxa}%
+- Ritmo atual (média mensal): R$ ${fmt(ef.ritmoAtual)}
+- Ritmo necessário para zerar saldo: R$ ${fmt(ef.ritmoNec)}
+- Projeção ao fim da vigência: R$ ${fmt(ef.projecao)}
+- Meses restantes: ${ef.restantes}
+- Em risco de saldo residual: ${ef.emRisco ? 'SIM ⚠️' : 'NÃO ✅'}\n`;
+    }
+
+    const userPrompt = `Analise o texto e as respostas e gere a avaliação estruturada.\n${ctxFin}\nTEXTO DE MONITORAMENTO:\n${texto}\n\nRESPOSTAS DO ÓRGÃO EXECUTOR:\n${respostas || '[não fornecidas]'}`;
+    const analise = await chamarOllama(PROMPT_ANALISE, userPrompt);
+    state.analise = analise;
+
+    document.getElementById('fase2-resultado').style.display = 'block';
+    document.getElementById('fase2-output').textContent = analise;
+
+    if (ef && ef.emRisco) {
+      document.getElementById('fase2-alerta').innerHTML = `<div class="alert alert-danger"><span>⚠️</span> Alerta: risco de saldo residual ao fim da vigência com o ritmo atual de execução.</div>`;
+    } else {
+      document.getElementById('fase2-alerta').innerHTML = '';
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<span>🚀</span> Regenerar Análise';
+    updateStep(4);
+  }
+
+  // ── FINANCEIRO ──
+  function renderFinanceiro() {
+    const semProjeto = document.getElementById('fin-sem-projeto');
+    const conteudo = document.getElementById('fin-conteudo');
+    if (!state.efetividade && state.projetoIdx === null) {
+      semProjeto.style.display = 'block';
+      conteudo.style.display = 'none';
+      return;
+    }
+    const ef = state.efetividade || calcularEfetividade(state.dfComTexto[state.projetoIdx]);
+    if (!ef) {
+      semProjeto.style.display = 'block';
+      conteudo.style.display = 'none';
+      return;
+    }
+    semProjeto.style.display = 'none';
+    conteudo.style.display = 'block';
+
+    document.getElementById('fin-metrics').innerHTML = `
+      <div class="metric"><div class="metric-label">Taxa de Execução</div><div class="metric-value ${ef.emRisco ? 'danger' : ef.taxa < 70 ? 'warn' : 'ok'}">${ef.taxa}%</div></div>
+      <div class="metric"><div class="metric-label">Ritmo Atual/Mês</div><div class="metric-value">R$ ${fmtShort(ef.ritmoAtual)}</div></div>
+      <div class="metric"><div class="metric-label">Ritmo Necessário/Mês</div><div class="metric-value ${ef.ritmoAtual < ef.ritmoNec ? 'danger' : 'ok'}">R$ ${fmtShort(ef.ritmoNec)}</div></div>
+      <div class="metric"><div class="metric-label">Projeção Final</div><div class="metric-value ${ef.emRisco ? 'danger' : 'ok'}">R$ ${fmtShort(ef.projecao)}</div></div>`;
+
+    document.getElementById('fin-tabela').innerHTML = `
+      <tr><td style="color:var(--text-dim);padding:10px 0;border-bottom:1px solid var(--border)">Valor do Repasse (VALOR CONCEDENTE)</td><td style="text-align:right;padding:10px 0;border-bottom:1px solid var(--border);font-weight:600">R$ ${fmt(ef.repasse)}</td></tr>
+      <tr><td style="color:var(--text-dim);padding:10px 0;border-bottom:1px solid var(--border)">Valor Pago (VALOR PAGO SIAFI)</td><td style="text-align:right;padding:10px 0;border-bottom:1px solid var(--border)">R$ ${fmt(ef.pago)}</td></tr>
+      <tr><td style="color:var(--text-dim);padding:10px 0;border-bottom:1px solid var(--border)">Saldo Restante</td><td style="text-align:right;padding:10px 0;border-bottom:1px solid var(--border)">R$ ${fmt(ef.repasse - ef.pago)}</td></tr>
+      <tr><td style="color:var(--text-dim);padding:10px 0;border-bottom:1px solid var(--border)">Meses Decorridos</td><td style="text-align:right;padding:10px 0;border-bottom:1px solid var(--border)">${ef.decorridos}</td></tr>
+      <tr><td style="color:var(--text-dim);padding:10px 0;border-bottom:1px solid var(--border)">Meses Restantes</td><td style="text-align:right;padding:10px 0;border-bottom:1px solid var(--border)">${ef.restantes}</td></tr>
+      <tr><td style="color:var(--text-dim);padding:10px 0">Em Risco de Saldo Residual</td><td style="text-align:right;padding:10px 0"><span class="badge ${ef.emRisco ? 'red' : 'green'}">${ef.emRisco ? 'SIM ⚠️' : 'NÃO ✅'}</span></td></tr>`;
+
+    const alertCard = document.getElementById('fin-alerta-card');
+    if (ef.emRisco) {
+      alertCard.style.display = 'block';
+      document.getElementById('fin-alerta-texto').innerHTML =
+        `Com o ritmo atual de <strong>R$ ${fmt(ef.ritmoAtual)}/mês</strong>, a projeção ao fim da vigência é de <strong>R$ ${fmt(ef.projecao)}</strong> — abaixo dos ${(LIMIAR_RISCO * 100).toFixed(0)}% do repasse (R$ ${fmt(ef.repasse * LIMIAR_RISCO)}). Risco de devolução de saldo.`;
+    } else {
+      alertCard.style.display = 'none';
+    }
+  }
+
+  // ── CÁLCULOS ──
+  function calcularEfetividade(r) {
+    const repasse = parseFloat(r[COL.VALOR_CONCEDENTE]) || 0;
+    const pago = parseFloat(r[COL.PAGO_SIAFI]) || 0;
+    const inicio = parseDate(r[COL.INICIO]);
+    const fim = parseDate(r[COL.FIM]);
+    if (!repasse || !inicio || !fim) return null;
+    const hoje = new Date();
+    const decorridos = Math.max(monthDiff(inicio, hoje), 1);
+    const restantes = Math.max(monthDiff(hoje, fim), 0);
+    const taxa = repasse > 0 ? Math.round(pago / repasse * 1000) / 10 : 0;
+    const ritmoAtual = Math.round(pago / decorridos);
+    const ritmoNec = restantes > 0 ? Math.round((repasse - pago) / restantes) : 0;
+    const projecao = Math.round(pago + ritmoAtual * restantes);
+    return { repasse, pago, taxa, ritmoAtual, ritmoNec, projecao, decorridos, restantes, emRisco: projecao < repasse * LIMIAR_RISCO };
+  }
+
+  function parseDate(v) {
+    if (!v) return null;
+    if (v instanceof Date) return v;
+    const d = new Date(v);
+    return isNaN(d) ? null : d;
+  }
+
+  function monthDiff(a, b) {
+    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  }
+
+  // ── OLLAMA ──
+  async function chamarOllama(system, user) {
+    try {
+      const res = await fetch(OLLAMA_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: MODEL, prompt: `${system}\n\n${user}`, stream: false }),
+      });
+      const data = await res.json();
+      return data.response || 'Sem resposta do modelo.';
+    } catch (e) {
+      return `Erro ao conectar ao Ollama. Verifique se está em execução (ollama serve).\n\nDetalhe: ${e.message}`;
+    }
+  }
+
+  // ── STEPS ──
+  function updateStep(n) {
+    for (let i = 1; i <= 4; i++) {
+      const st = document.getElementById('st' + i);
+      if (i < n) { st.className = 'step done'; }
+      else if (i === n) { st.className = 'step active'; }
+      else { st.className = 'step idle'; }
+    }
+    for (let i = 1; i <= 3; i++) {
+      const sl = document.getElementById('sl' + i);
+      sl.className = i < n ? 'step-line done' : 'step-line';
+    }
+  }
+
+  // ── FORMAT ──
+  function fmt(v) { return (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fmtShort(v) {
+    if (Math.abs(v) >= 1e6) return (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'M';
+    if (Math.abs(v) >= 1e3) return (v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k';
+    return v.toLocaleString('pt-BR');
+  }
+  function formatDate(v) {
+    const d = parseDate(v);
+    if (!d) return '—';
+    return d.toLocaleDateString('pt-BR');
+  }
+</script>
+</body>
+</html>

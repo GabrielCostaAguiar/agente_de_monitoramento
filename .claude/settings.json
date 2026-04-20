@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:docs.ollama.com)",
+      "Read(//c/Users/gabri/AppData/Local/Programs/Ollama/**)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\gabri\\OneDrive\\Documentos\\Github\\agente_de_monitoramento"
+    ]
+  }
+}
